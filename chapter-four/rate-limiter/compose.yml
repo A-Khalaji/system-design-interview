@@ -1,0 +1,65 @@
+
+name: rate-limiter
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: ${DB_NAME}
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - backend
+
+  api:
+    build:
+      context: .
+      dockerfile: dockerfile
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: ${DB_NAME}
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.rate-limiter-api.rule=PathPrefix(`/`)"
+      - "traefik.http.routers.rate-limiter-api.entrypoints=web"
+      - "traefik.http.routers.rate-limiter-api.middlewares=api-rate-limit"
+      - "traefik.http.services.rate-limiter-api.loadbalancer.server.port=8080"
+
+      - "traefik.http.middlewares.api-rate-limit.ratelimit.average=5"
+      - "traefik.http.middlewares.api-rate-limit.ratelimit.period=1s"
+      - "traefik.http.middlewares.api-rate-limit.ratelimit.burst=500"
+    networks:
+      - backend
+
+  traefik:
+    image: traefik:v3.6
+    command:
+      - "--providers.docker=true"
+      - "--providers.docker.exposedbydefault=false"
+      - "--entrypoints.web.address=:80"
+    ports:
+      - "8083:80"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - backend
+
+volumes:
+  postgres_data:
+
+networks:
+  backend:
+    driver: bridge
