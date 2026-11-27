@@ -1,10 +1,11 @@
-
 package handler
 
 import (
 	"errors"
 	"net/http"
 	"net/url"
+	"os"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -21,9 +22,7 @@ type ShortenURLRequest struct {
 }
 
 func NewURLHandler(urlService *service.URLService) *URLHandler {
-	return &URLHandler{
-		service: urlService,
-	}
+	return &URLHandler{service: urlService}
 }
 
 // ShortenURL godoc
@@ -39,37 +38,38 @@ func NewURLHandler(urlService *service.URLService) *URLHandler {
 // @Router /shorten [post]
 func (h *URLHandler) ShortenURL(c *gin.Context) {
 	var request ShortenURLRequest
-
 	if err := c.ShouldBindJSON(&request); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"error": "original_url is required",
-		})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "original_url is required"})
 		return
 	}
 
-	// Validate the original URL.
+	request.OriginalURL = strings.TrimSpace(request.OriginalURL)
 	parsedURL, err := url.ParseRequestURI(request.OriginalURL)
 	if err != nil || (parsedURL.Scheme != "http" && parsedURL.Scheme != "https") || parsedURL.Host == "" {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"error": "invalid URL",
-		})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "enter a valid http or https URL"})
 		return
 	}
 
-	// Shorten the URL through the service.
 	result, err := h.service.ShortenURL(c.Request.Context(), request.OriginalURL)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"error": "failed to shorten URL",
-		})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to shorten URL"})
 		return
+	}
+
+	baseURL := strings.TrimRight(os.Getenv("APP_BASE_URL"), "/")
+	if baseURL == "" {
+		scheme := "http"
+		if c.Request.TLS != nil || c.GetHeader("X-Forwarded-Proto") == "https" {
+			scheme = "https"
+		}
+		baseURL = scheme + "://" + c.Request.Host
 	}
 
 	c.JSON(http.StatusOK, gin.H{
 		"id":           result.ID,
 		"original_url": result.OriginalURL,
 		"short_code":   result.ShortCode,
-		"short_url":    "http://localhost:8080/" + result.ShortCode,
+		"short_url":    baseURL + "/" + result.ShortCode,
 	})
 }
 
@@ -84,20 +84,27 @@ func (h *URLHandler) ShortenURL(c *gin.Context) {
 // @Failure 500 {object} map[string]string
 // @Router /{shortCode} [get]
 func (h *URLHandler) RedirectURL(c *gin.Context) {
+	if c.Request.Method != http.MethodGet {
+		c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
+		return
+	}
+
 	shortCode := c.Param("shortCode")
+	if shortCode == "" {
+		shortCode = strings.TrimPrefix(c.Request.URL.Path, "/")
+	}
+	if shortCode == "" || strings.Contains(shortCode, "/") {
+		c.JSON(http.StatusNotFound, gin.H{"error": "short URL not found"})
+		return
+	}
 
 	originalURL, err := h.service.GetOriginalURL(c.Request.Context(), shortCode)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			c.JSON(http.StatusNotFound, gin.H{
-				"error": "short URL not found",
-			})
+			c.JSON(http.StatusNotFound, gin.H{"error": "short URL not found"})
 			return
 		}
-
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"error": "failed to retrieve original URL",
-		})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to retrieve original URL"})
 		return
 	}
 

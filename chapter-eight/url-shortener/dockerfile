@@ -19,6 +19,7 @@ RUN apk add --no-cache ca-certificates tzdata
 WORKDIR /app
 
 COPY --from=builder /url-shortener .
+COPY web ./web
 
 EXPOSE 8080
 
