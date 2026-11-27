@@ -1,0 +1,80 @@
+basePath: /
+definitions:
+  handler.ShortenURLRequest:
+    properties:
+      original_url:
+        type: string
+    required:
+    - original_url
+    type: object
+info:
+  contact: {}
+  description: URL shortening service using Snowflake, Base62, PostgreSQL and Redis.
+  title: URL Shortener API
+  version: "1.0"
+paths:
+  /{shortCode}:
+    get:
+      description: Redirect using a short code
+      parameters:
+      - description: Short code
+        in: path
+        name: shortCode
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "302":
+          description: Found
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Redirect to original URL
+      tags:
+      - URLs
+  /shorten:
+    post:
+      consumes:
+      - application/json
+      description: Generate a short URL from an original URL
+      parameters:
+      - description: Original URL
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handler.ShortenURLRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Shorten a URL
+      tags:
+      - URLs
+swagger: "2.0"
